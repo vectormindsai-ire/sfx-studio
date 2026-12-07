@@ -32,6 +32,11 @@ import time
 
 import numpy as np
 
+# transformers 5.x loads weights from a thread pool; on Windows (seen with Python 3.15)
+# that crashed with an access violation while loading the T5 text encoder.
+# Sequential loading is barely slower for a model this size.
+os.environ.setdefault("HF_DEACTIVATE_ASYNC_LOAD", "1")
+
 MODEL = "stabilityai/stable-audio-open-1.0"
 NEGATIVE = "low quality, distorted, muffled, music, melody, speech, talking, singing, background noise, hiss"
 MAX_SECONDS = 47.0
@@ -118,11 +123,13 @@ def load_pipeline(vram_mode: str):
         print("warning: no GPU found - running on CPU, expect several minutes per sound", file=sys.stderr)
     dtype = torch.float16 if dev == "cuda" else torch.float32
     t0 = time.time()
+    print(f"loading model ({dev}, {name}, {vram:.1f} GB VRAM)...", file=sys.stderr, flush=True)
     try:  # diffusers >= 0.36 renamed torch_dtype -> dtype
         pipe = StableAudioPipeline.from_pretrained(MODEL, dtype=dtype)
     except TypeError:
         pipe = StableAudioPipeline.from_pretrained(MODEL, torch_dtype=dtype)
 
+    print("model loaded into RAM, placing on GPU...", file=sys.stderr, flush=True)
     if vram_mode == "auto":
         vram_mode = "full" if (dev != "cuda" or vram >= 10) else ("offload" if vram >= 3.5 else "sequential")
     if dev == "cuda" and vram_mode == "offload":
@@ -220,6 +227,8 @@ def main():
         os.makedirs(os.path.dirname(os.path.abspath(a.log)) or ".", exist_ok=True)
         lf = open(a.log, "w", encoding="utf-8")
         sys.stdout, sys.stderr = _Tee(sys.stdout, lf), _Tee(sys.stderr, lf)
+        import faulthandler  # record native crashes (no Python traceback) in the log too
+        faulthandler.enable(file=lf, all_threads=False)
 
     if a.check:
         sys.exit(0 if check() else 1)
