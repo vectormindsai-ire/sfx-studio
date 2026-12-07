@@ -11,7 +11,7 @@ import math
 import numpy as np
 from scipy import signal
 
-DEFAULT_SR = 44100
+DEFAULT_SR = 48000  # video standard; recipes may override with "sample_rate"
 
 
 # --------------------------------------------------------------------------

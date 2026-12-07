@@ -5,6 +5,8 @@ Built as a [Claude skill](https://docs.claude.com/en/docs/agents-and-tools/agent
 describe a sound ("a heavy sci-fi door hissing open") and Claude designs it, renders it and
 can lay it onto your video. Works great alongside faceless-shorts style video pipelines.
 
+All output is **48 kHz / 24-bit stereo WAV** by default (the standard for video), or 320 kbps MP3.
+
 Two engines:
 
 | | **Synth** (`scripts/sfx.py`) | **AI** (`scripts/ai_sfx.py`) |

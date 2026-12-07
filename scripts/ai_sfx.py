@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 ai_sfx.py - realistic AI sound effects from a text prompt, on your own NVIDIA GPU,
-using Stability AI's Stable Audio Open 1.0 (44.1 kHz stereo, up to 47 s).
+using Stability AI's Stable Audio Open 1.0 (generates 44.1 kHz stereo, up to 47 s;
+saved as 48 kHz / 24-bit WAV by default to match video timelines).
 
 License: Stability AI Community License - free for non-commercial use and for commercial
 use (e.g. monetised YouTube) by individuals/organisations under USD $1M annual revenue.
@@ -166,24 +167,35 @@ def tidy(audio: np.ndarray, sr: int, peak_db: float = -1.0, trim: bool = True) -
     return x
 
 
-def save(path: str, x: np.ndarray, sr: int):
+def resample(x: np.ndarray, sr_in: int, sr_out: int) -> np.ndarray:
+    if sr_in == sr_out:
+        return x
+    from scipy.signal import resample_poly
+    g = np.gcd(sr_in, sr_out)
+    return resample_poly(x, sr_out // g, sr_in // g, axis=1)
+
+
+def save(path: str, x: np.ndarray, sr: int, bits: int = 24):
     import soundfile as sf
     os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
     ext = os.path.splitext(path)[1].lower()
-    if ext in (".wav", ".flac", ".ogg"):
+    x = np.clip(x, -1, 1)
+    if ext in (".wav", ".flac"):
+        sf.write(path, x.T, sr, subtype={16: "PCM_16", 24: "PCM_24", 32: "FLOAT"}[bits])
+    elif ext == ".ogg":
         sf.write(path, x.T, sr)
     else:  # mp3 etc via ffmpeg
         import subprocess, tempfile
         from sfx import find_ffmpeg
         tmp = tempfile.mktemp(suffix=".wav")
-        sf.write(tmp, x.T, sr)
+        sf.write(tmp, x.T, sr, subtype="PCM_24")
         subprocess.run([find_ffmpeg() or "ffmpeg", "-y", "-loglevel", "error", "-i", tmp,
-                        "-q:a", "2", path], check=True)
+                        "-b:a", "320k", path], check=True)
         os.remove(tmp)
 
 
 def generate(pipe, prompt, out, seconds=4.0, variations=1, steps=100, guidance=7.0,
-             seed=None, negative=NEGATIVE, trim=True):
+             seed=None, negative=NEGATIVE, trim=True, out_sr=48000, bits=24):
     import torch
     seconds = float(min(max(seconds, 0.5), MAX_SECONDS))
     sr = int(getattr(pipe.vae.config, "sampling_rate", 44100))
@@ -195,11 +207,13 @@ def generate(pipe, prompt, out, seconds=4.0, variations=1, steps=100, guidance=7
         t0 = time.time()
         audio = pipe(prompt, negative_prompt=negative, num_inference_steps=steps,
                      guidance_scale=guidance, audio_end_in_s=seconds, generator=g).audios[0]
-        x = tidy(audio.float().cpu().numpy(), sr, trim=trim)
+        x = resample(audio.float().cpu().numpy().astype(np.float64), sr, out_sr)
+        x = tidy(x, out_sr, trim=trim)
         path = out if variations == 1 else f"{base}_{i + 1:02d}{ext or '.wav'}"
-        save(path, x, sr)
+        save(path, x, out_sr, bits)
         paths.append(path)
-        print(f"wrote {path}  ({x.shape[1] / sr:.2f}s, seed {seed + i}, {time.time() - t0:.0f}s)")
+        print(f"wrote {path}  ({x.shape[1] / out_sr:.2f}s, {out_sr // 1000} kHz/{bits}-bit, "
+              f"seed {seed + i}, {time.time() - t0:.0f}s)")
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
     return paths
@@ -220,6 +234,8 @@ def main():
     p.add_argument("--vram", choices=["auto", "full", "offload", "sequential"], default="auto")
     p.add_argument("--batch", help="JSON list of {prompt, out, seconds?, variations?, seed?}")
     p.add_argument("--check", action="store_true", help="verify GPU, packages and HF access")
+    p.add_argument("--sample-rate", type=int, default=48000, help="output rate (model generates 44100)")
+    p.add_argument("--bits", type=int, choices=[16, 24, 32], default=24)
     p.add_argument("--log", help="also write all output to this file")
     a = p.parse_args()
 
@@ -257,7 +273,8 @@ def main():
             generate(pipe, j["prompt"], j.get("out", a.output), j.get("seconds", a.seconds),
                      j.get("variations", a.variations), j.get("steps", a.steps),
                      j.get("guidance", a.guidance), j.get("seed", a.seed), a.negative,
-                     trim=not (a.no_trim or j.get("no_trim")))
+                     trim=not (a.no_trim or j.get("no_trim")),
+                     out_sr=j.get("sample_rate", a.sample_rate), bits=j.get("bits", a.bits))
         except RuntimeError as e:
             if "out of memory" in str(e).lower():
                 sys.exit("GPU out of memory. Try: shorter --seconds, or --vram sequential, "

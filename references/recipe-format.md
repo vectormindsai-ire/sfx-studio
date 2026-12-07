@@ -7,6 +7,7 @@ A recipe is JSON. `sfx.py render recipe.json -o out.wav` turns it into audio.
   "name": "scifi_door",
   "seed": 4,                     // same seed = same sound; change for variations
   "duration": 2.0,               // optional - otherwise derived from layers + tails
+  "sample_rate": 48000,          // optional - default 48000 (video standard)
   "layers": [ { ...layer... } ],
   "master": { ...master chain... }
 }

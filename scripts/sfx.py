@@ -9,7 +9,7 @@ sfx.py - generate sound effects from recipes or presets, and lay them onto video
   python sfx.py sequence cues.json -o track.wav              # many sfx on one timeline
   python sfx.py add-to-video in.mp4 cues.json -o out.mp4     # mix sfx under a video
 
-Output format follows the extension: .wav always works; .mp3/.ogg/.m4a/.flac need ffmpeg.
+Output: 48 kHz, 24-bit WAV by default (--sample-rate / --bits to change); .mp3/.ogg/.m4a use ffmpeg.
 """
 from __future__ import annotations
 
@@ -52,40 +52,57 @@ def probe(path):
 
 
 # --------------------------------------------------------------------------
-def write_audio(path: str, bus: np.ndarray, sr: int):
+def _write_wav(path, bus, sr, bits=24):
+    """Write float stereo (2, n) as PCM WAV/FLAC; 24-bit via soundfile, 16-bit scipy fallback."""
+    x = np.clip(bus.T, -1, 1)
+    try:
+        import soundfile as sf
+        sf.write(path, x, sr, subtype={16: "PCM_16", 24: "PCM_24", 32: "FLOAT"}[bits])
+    except ImportError:
+        if bits != 16:
+            print("soundfile not installed - writing 16-bit (pip install soundfile for 24-bit)", file=sys.stderr)
+        wavfile.write(path, sr, (x * 32767).astype(np.int16))
+
+
+def write_audio(path: str, bus: np.ndarray, sr: int, bits: int = 24):
     os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
-    pcm = (np.clip(bus.T, -1, 1) * 32767).astype(np.int16)
     ext = os.path.splitext(path)[1].lower()
-    if ext in ("", ".wav"):
-        wavfile.write(path if ext else path + ".wav", sr, pcm)
+    if ext in ("", ".wav", ".flac"):
+        _write_wav(path if ext else path + ".wav", bus, sr, bits)
         return
     ff = find_ffmpeg()
     if not ff:
         alt = os.path.splitext(path)[0] + ".wav"
-        wavfile.write(alt, sr, pcm)
+        _write_wav(alt, bus, sr, bits)
         print(f"ffmpeg not found - wrote {alt} instead", file=sys.stderr)
         return
     with tempfile.TemporaryDirectory() as td:
         tmp = os.path.join(td, "t.wav")
-        wavfile.write(tmp, sr, pcm)
-        codec = {".mp3": ["-c:a", "libmp3lame", "-q:a", "2"],
-                 ".ogg": ["-c:a", "libvorbis", "-q:a", "6"],
-                 ".m4a": ["-c:a", "aac", "-b:a", "192k"],
-                 ".flac": ["-c:a", "flac"]}.get(ext, [])
+        _write_wav(tmp, bus, sr, 24)
+        codec = {".mp3": ["-c:a", "libmp3lame", "-b:a", "320k"],
+                 ".ogg": ["-c:a", "libvorbis", "-q:a", "8"],
+                 ".m4a": ["-c:a", "aac", "-b:a", "256k"]}.get(ext, [])
         subprocess.run([ff, "-y", "-loglevel", "error", "-i", tmp, *codec, path], check=True)
 
 
 def read_audio(path: str, sr: int = engine.DEFAULT_SR) -> np.ndarray:
     """Read any audio file to stereo float (uses ffmpeg for non-wav)."""
-    if path.lower().endswith(".wav"):
-        file_sr, data = wavfile.read(path)
-        x = data.astype(np.float64)
-        if data.dtype == np.int16:
-            x /= 32768
-        elif data.dtype == np.int32:
-            x /= 2 ** 31
-        if x.ndim == 1:
-            x = np.stack([x, x], axis=1)
+    if path.lower().endswith((".wav", ".flac")):
+        try:
+            import soundfile as sf
+            data, file_sr = sf.read(path, dtype="float64", always_2d=True)
+            x = data
+        except ImportError:
+            file_sr, data = wavfile.read(path)
+            x = data.astype(np.float64)
+            if data.dtype == np.int16:
+                x /= 32768
+            elif data.dtype == np.int32:
+                x /= 2 ** 31
+            if x.ndim == 1:
+                x = x[:, None]
+        if x.shape[1] == 1:
+            x = np.repeat(x, 2, axis=1)
         x = x[:, :2].T
         if file_sr != sr:
             from scipy.signal import resample_poly
@@ -129,9 +146,10 @@ def cmd_preset(a):
     out = a.output or f"{a.name}.wav"
     for i in range(a.variations):
         recipe = presets.build(a.name, seed0 + i, a.length)
+        recipe["sample_rate"] = a.sample_rate
         bus, sr = engine.render(recipe)
         path = _numbered(out, i, a.variations)
-        write_audio(path, bus, sr)
+        write_audio(path, bus, sr, a.bits)
         describe(path, bus, sr)
 
 
@@ -144,16 +162,19 @@ def cmd_render(a):
     base_seed = recipe.get("seed") or int.from_bytes(os.urandom(2), "little")
     for i in range(a.variations):
         recipe["seed"] = base_seed + i
+        if a.sample_rate:
+            recipe["sample_rate"] = a.sample_rate
         bus, sr = engine.render(recipe)
         path = _numbered(out, i, a.variations)
-        write_audio(path, bus, sr)
+        write_audio(path, bus, sr, a.bits)
         describe(path, bus, sr)
 
 
 def _cue_audio(cue, sr, base_dir):
     """A cue is {"at": seconds, and one of "preset"/"recipe"/"file", "gain_db", "seed", "length"}."""
     if "preset" in cue:
-        bus, _ = engine.render(presets.build(cue["preset"], cue.get("seed"), cue.get("length", 1.0)))
+        r = presets.build(cue["preset"], cue.get("seed"), cue.get("length", 1.0))
+        bus, _ = engine.render({**r, "sample_rate": sr})
     elif "recipe" in cue:
         r = cue["recipe"]
         if isinstance(r, str):
@@ -186,10 +207,10 @@ def build_sequence(cues_path, sr=engine.DEFAULT_SR, min_len=0.0):
 
 
 def cmd_sequence(a):
-    bus = build_sequence(a.cues, min_len=a.min_length)
+    bus = build_sequence(a.cues, sr=a.sample_rate, min_len=a.min_length)
     out = a.output or os.path.splitext(a.cues)[0] + ".wav"
-    write_audio(out, bus, engine.DEFAULT_SR)
-    describe(out, bus, engine.DEFAULT_SR)
+    write_audio(out, bus, a.sample_rate, a.bits)
+    describe(out, bus, a.sample_rate)
 
 
 def cmd_add_to_video(a):
@@ -210,7 +231,7 @@ def cmd_add_to_video(a):
         else:
             maps = ["-map", "0:v", "-map", "1:a", "-shortest"]
         subprocess.run([ff, "-y", "-loglevel", "error", "-i", a.video, "-i", track, *maps,
-                        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", out], check=True)
+                        "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-ar", str(engine.DEFAULT_SR), out], check=True)
     print(f"wrote {out}")
 
 
@@ -228,6 +249,8 @@ def main():
     s.add_argument("--length", type=float, default=1.0, help="duration multiplier")
     s.add_argument("--variations", type=int, default=1)
     s.add_argument("--dump", action="store_true", help="print the recipe JSON instead")
+    s.add_argument("--sample-rate", type=int, default=engine.DEFAULT_SR)
+    s.add_argument("--bits", type=int, choices=[16, 24, 32], default=24)
     s.set_defaults(fn=cmd_preset)
 
     s = sub.add_parser("render", help="render a recipe JSON")
@@ -235,12 +258,16 @@ def main():
     s.add_argument("-o", "--output")
     s.add_argument("--seed", type=int)
     s.add_argument("--variations", type=int, default=1)
+    s.add_argument("--sample-rate", type=int, default=None, help="default: recipe's, else 48000")
+    s.add_argument("--bits", type=int, choices=[16, 24, 32], default=24)
     s.set_defaults(fn=cmd_render)
 
     s = sub.add_parser("sequence", help="place many sfx on one timeline")
     s.add_argument("cues")
     s.add_argument("-o", "--output")
     s.add_argument("--min-length", type=float, default=0.0)
+    s.add_argument("--sample-rate", type=int, default=engine.DEFAULT_SR)
+    s.add_argument("--bits", type=int, choices=[16, 24, 32], default=24)
     s.set_defaults(fn=cmd_sequence)
 
     s = sub.add_parser("add-to-video", help="mix a cue sheet of sfx under a video")

@@ -12,12 +12,18 @@ or write a JSON recipe of layers, render it, check it, deliver it.
 Everything lives in `scripts/` next to this file (use the skill's base directory):
 - `sfx.py` - the CLI (needs `numpy`, `scipy`; ffmpeg for mp3/video - found on PATH or via the `imageio-ffmpeg` pip package)
 - `sfx_engine.py` - synth engine, `sfx_presets.py` - 30 presets
-- `ai_sfx.py` - realistic AI text-to-audio with Stable Audio Open 1.0 (44.1 kHz stereo, runs on 4 GB+ NVIDIA GPUs)
+- `ai_sfx.py` - realistic AI text-to-audio with Stable Audio Open 1.0 (runs on 4 GB+ NVIDIA GPUs)
 - `references/recipe-format.md` - recipe schema + a prompt-word -> parameter cheat sheet. **Read it before writing a custom recipe.**
 - `references/ai-setup.md` - one-time setup for the AI model (Hugging Face account, PyTorch+CUDA, login) and prompt tips.
 - `examples/` - a sample recipe and a sample `--batch` prompt file.
 - Windows helpers at the root: `setup.bat` (one-click install into `sfx-env\` + HF login + check, logs to `setup-log.txt`),
   `ai-sfx.bat` / `sfx.bat` (run the scripts with that environment; `ai-sfx.bat` keeps the model in `models\`).
+
+## Output format
+Everything is written as **48 kHz / 24-bit stereo WAV** by default (the video standard - drops onto an edit timeline
+without conversion). The AI model generates at 44.1 kHz and is resampled. Change with `--sample-rate 44100` / `--bits 16`
+when a target needs it (e.g. some game engines or CD masters). MP3 output is 320 kbps. Higher rates (96 kHz) add nothing
+audible here and platforms re-encode uploads anyway, so don't upscale.
 
 ## Two engines - pick per sound
 | | Synth (`sfx.py`) | AI (`ai_sfx.py`) |
@@ -59,7 +65,7 @@ individuals/organisations under USD $1M annual revenue. Mention this once if the
    - the CLI prints duration / peak / RMS: peaks should be about -1 dBFS; an RMS under -35 dBFS usually means something is too quiet or mostly silence.
    - for custom recipes, plot a spectrogram (matplotlib `specgram`) and confirm the shape matches the intent
      (a whoosh should swell and fade, a riser should climb, an impact should be loud at t=0 then decay).
-5. **Deliver** WAV (or MP3 if asked) and save the recipe JSON next to it, so tweaks are easy ("make it deeper" -> lower freqs, more sub, more reverb time).
+5. **Deliver** 48 kHz / 24-bit WAV (or MP3 if asked) and save the recipe JSON next to it, so tweaks are easy ("make it deeper" -> lower freqs, more sub, more reverb time).
 
 ## Sound effects for a video (shorts / reels)
 1. Get timestamps: from the user, from the script/captions (e.g. faceless-shorts word timings: put a `whoosh` on each scene cut, `pop` when a caption/emoji appears, `impact`/`transition_hit` on reveals, `riser` ending on the big moment).
