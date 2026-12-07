@@ -44,7 +44,7 @@ if ($LASTEXITCODE -ne 0) {
 & $vpy -c "import torch;print('torch',torch.__version__,'| CUDA available:',torch.cuda.is_available(),'|',torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')"
 
 Step "5/6 Audio + AI libraries"
-& $vpy -m pip install diffusers transformers accelerate soundfile numpy scipy huggingface_hub --quiet
+& $vpy -m pip install diffusers transformers accelerate torchsde soundfile numpy scipy huggingface_hub --quiet
 & $vpy -m pip install imageio-ffmpeg --quiet   # bundled ffmpeg, no admin needed
 & $vpy -c "import imageio_ffmpeg;print('ffmpeg:',imageio_ffmpeg.get_ffmpeg_exe())"
 

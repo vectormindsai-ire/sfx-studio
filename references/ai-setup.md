@@ -21,7 +21,7 @@ uses low-memory mode. A second AMD Radeon GPU is simply ignored; that's fine.
 python -m venv sfx-env
 .\sfx-env\Scripts\Activate.ps1          # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 pip install torch --index-url https://download.pytorch.org/whl/cu126
-pip install diffusers transformers accelerate soundfile numpy scipy
+pip install diffusers transformers accelerate torchsde soundfile numpy scipy
 ```
 If `nvidia-smi` shows a very new driver you can use `cu130` instead of `cu126`; the official
 selector at https://pytorch.org/get-started/locally/ shows the current options.

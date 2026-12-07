@@ -11,7 +11,7 @@ One-time setup (see references/ai-setup.md):
   1. free Hugging Face account, accept the model terms at
      https://huggingface.co/stabilityai/stable-audio-open-1.0
   2. pip install torch --index-url https://download.pytorch.org/whl/cu126
-     pip install diffusers transformers accelerate soundfile numpy scipy
+     pip install diffusers transformers accelerate torchsde soundfile numpy scipy
   3. hf auth login            (paste a READ token - you type it, never share it)
   4. python ai_sfx.py --check
 
@@ -67,7 +67,7 @@ def check():
         ok = False
         print("[!!] No CUDA GPU visible to PyTorch. On an NVIDIA laptop this usually means the CPU-only")
         print("     torch was installed. Reinstall: pip install torch --index-url https://download.pytorch.org/whl/cu126")
-    for mod in ("diffusers", "transformers", "accelerate", "soundfile", "scipy"):
+    for mod in ("diffusers", "transformers", "accelerate", "soundfile", "scipy", "torchsde"):
         try:
             m = __import__(mod)
             print(f"[ok] {mod} {getattr(m, '__version__', '')}")
@@ -104,7 +104,10 @@ def load_pipeline(vram_mode: str):
         print("warning: no GPU found - running on CPU, expect several minutes per sound", file=sys.stderr)
     dtype = torch.float16 if dev == "cuda" else torch.float32
     t0 = time.time()
-    pipe = StableAudioPipeline.from_pretrained(MODEL, torch_dtype=dtype)
+    try:  # diffusers >= 0.36 renamed torch_dtype -> dtype
+        pipe = StableAudioPipeline.from_pretrained(MODEL, dtype=dtype)
+    except TypeError:
+        pipe = StableAudioPipeline.from_pretrained(MODEL, torch_dtype=dtype)
 
     if vram_mode == "auto":
         vram_mode = "full" if (dev != "cuda" or vram >= 10) else ("offload" if vram >= 3.5 else "sequential")
