@@ -1,0 +1,21 @@
+# local environment and downloads
+sfx-env/
+.venv/
+venv/
+models/
+__pycache__/
+*.pyc
+setup-log.txt
+
+# generated audio / video
+sounds/
+*.wav
+*.mp3
+*.ogg
+*.flac
+*.m4a
+*.mp4
+
+# secrets never belong in the repo
+.env
+*token*

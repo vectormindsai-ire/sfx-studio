@@ -1,0 +1,9 @@
+-r requirements.txt
+# install a CUDA build of torch FIRST, e.g. on Windows/Linux:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu126
+torch
+diffusers>=0.30
+transformers
+accelerate
+soundfile
+huggingface_hub

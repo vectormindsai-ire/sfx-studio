@@ -1,0 +1,7 @@
+[
+ {"prompt": "glass bottle shattering on a concrete floor, close-up, isolated, high quality", "out": "sounds/glass_shatter.wav", "seconds": 3, "seed": 11},
+ {"prompt": "medium dog barking twice, close-up, outdoors, isolated, high quality", "out": "sounds/dog_bark.wav", "seconds": 3, "seed": 12},
+ {"prompt": "heavy old wooden door creaking open slowly, castle hallway reverb, isolated, high quality", "out": "sounds/door_creak.wav", "seconds": 4, "seed": 13},
+ {"prompt": "small crowd of people gasping in surprise, indoors, high quality", "out": "sounds/crowd_gasp.wav", "seconds": 3, "seed": 14},
+ {"prompt": "loud thunder crack followed by heavy rain on a window, high quality, stereo", "out": "sounds/thunder_rain.wav", "seconds": 8, "seed": 15, "no_trim": true}
+]

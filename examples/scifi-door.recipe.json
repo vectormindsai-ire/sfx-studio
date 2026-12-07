@@ -1,0 +1,8 @@
+{"name":"scifi_door","seed":4,"layers":[
+ {"type":"noise","color":"pink","duration":0.9,"filter":{"type":"bandpass","cutoff":[1800,600],"q":2},
+  "envelope":{"attack":0.03,"sustain":1,"release":0.25},"gain":0.7,"pan":[-0.5,0.5]},
+ {"type":"tone","wave":"saw","duration":0.9,"freq":[90,60],"filter":{"type":"lowpass","cutoff":500},
+  "envelope":{"attack":0.05,"sustain":1,"release":0.3},"gain":0.4},
+ {"type":"noise","start":0.88,"duration":0.15,"color":"brown","filter":{"type":"lowpass","cutoff":800},
+  "envelope":{"attack":0.001,"decay":0.12,"sustain":0},"gain":1.0}],
+ "master":{"reverb":{"time":1.2,"mix":0.2}}}
