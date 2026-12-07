@@ -38,6 +38,20 @@ MAX_SECONDS = 47.0
 
 
 # --------------------------------------------------------------------------
+class _Tee:
+    """Copy console output to a log file (keeps progress bars on screen)."""
+    def __init__(self, stream, f):
+        self.stream, self.f = stream, f
+    def write(self, s):
+        self.stream.write(s)
+        self.f.write(s)
+        self.f.flush()
+    def flush(self):
+        self.stream.flush()
+    def __getattr__(self, k):
+        return getattr(self.stream, k)
+
+
 def gpu_info():
     import torch
     if torch.cuda.is_available():
@@ -199,7 +213,13 @@ def main():
     p.add_argument("--vram", choices=["auto", "full", "offload", "sequential"], default="auto")
     p.add_argument("--batch", help="JSON list of {prompt, out, seconds?, variations?, seed?}")
     p.add_argument("--check", action="store_true", help="verify GPU, packages and HF access")
+    p.add_argument("--log", help="also write all output to this file")
     a = p.parse_args()
+
+    if a.log:
+        os.makedirs(os.path.dirname(os.path.abspath(a.log)) or ".", exist_ok=True)
+        lf = open(a.log, "w", encoding="utf-8")
+        sys.stdout, sys.stderr = _Tee(sys.stdout, lf), _Tee(sys.stderr, lf)
 
     if a.check:
         sys.exit(0 if check() else 1)
